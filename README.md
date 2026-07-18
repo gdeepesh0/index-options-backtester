@@ -85,12 +85,14 @@ python examples/run_synthetic_backtest.py   # full engine on generated synthetic
 The suite and demo run entirely on **deterministic synthetic data** (generated option chains +
 spot). No credentials, no dataset download.
 
-## Real data
+## Real data — bring your own index (v0.2)
 
-Results in the postmortem come from a 128M-row, 290-expiry NIFTY options dataset (2020-12 → 2026-06,
-minute bars, full greeks) assembled from two vendors and audited for expiry-day coverage. Vendor
-terms don't allow redistribution, so it isn't included; the pipeline that builds it is
-(`backtest/upstox_gen.py`, `backtest/dhan_gen.py`, `backtest/preprocess.py`, `backtest/audit_data.py`).
+The engine is **index-generic**: any NSE-style index label backtests end-to-end from config +
+data. Give it a spot CSV and option rows in the shared parquet, add an `INDICES` entry (label,
+lot, expiry rule, freeze quantity), and it trades — SENSEX, FINNIFTY, MIDCPNIFTY, or a label you
+made up. `tests/test_generic_index.py` proves it by relabeling the synthetic dataset to a
+fictional `TESTIDX` and running the full engine against it. The complete data contract lives in
+**[docs/DATA.md](docs/DATA.md)**.
 
 Expected parquet schema (`historical_data/merged_sorted.parquet`):
 
@@ -98,6 +100,11 @@ Expected parquet schema (`historical_data/merged_sorted.parquet`):
 timestamp, trading_symbol, strike, option_type, expiry, close, bid, ask, ltp,
 volume, oi, iv, delta, gamma, theta, vega, dte, spot     # dte in YEARS, iv decimal
 ```
+
+Results in the postmortem come from a 128M-row, 290-expiry NIFTY options dataset (2020-12 → 2026-06,
+minute bars, full greeks) assembled from two vendors and audited for expiry-day coverage. Vendor
+terms don't allow redistribution, so it isn't included; the pipeline that builds it is
+(`backtest/upstox_gen.py`, `backtest/dhan_gen.py`, `backtest/preprocess.py`, `backtest/audit_data.py`).
 
 ## The honest result
 
@@ -113,6 +120,17 @@ Through the repaired, gate-green harness (details + tables in [docs/POSTMORTEM.m
 
 If you're here to copy a money-printing strategy: there isn't one, and the repo's core claim is that
 *most backtests that say otherwise are broken in ways this tooling is designed to catch.*
+
+## Roadmap
+
+- **v0.2 (shipped)** — index-generic engine: any NSE-style index via config + data; per-index
+  vol state (live parity); central longest-prefix symbol resolution; config-driven lots/freeze/
+  expiry rules; the `TESTIDX` genericity proof test.
+- **v1 (ideas, in rough order)** — pluggable margin models (Reg-T / custom) and fee schedules;
+  non-IST sessions and timezones; a documented strategy-plugin API; pip packaging with prebuilt
+  Rust wheels. Issues and PRs welcome — the bar for any contribution is the same as the repo's:
+  the goldens stay byte-identical unless a change is *intended*, and the positive-control gate
+  stays green.
 
 ## License
 

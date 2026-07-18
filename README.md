@@ -1,8 +1,8 @@
-# nifty-options-backtester
+# index-options-backtester
 
-**An NSE options backtesting engine that had to prove it wasn't lying — and the honest negative result it produced.**
+**An index-options backtesting engine that had to prove it wasn't lying — and the honest negative result it produced.**
 
-[![tests](https://github.com/aryanj723/nifty-options-backtester/actions/workflows/test.yml/badge.svg)](https://github.com/aryanj723/nifty-options-backtester/actions/workflows/test.yml)
+[![tests](https://github.com/aryanj723/index-options-backtester/actions/workflows/test.yml/badge.svg)](https://github.com/aryanj723/index-options-backtester/actions/workflows/test.yml)
 ![python](https://img.shields.io/badge/python-3.12-blue)
 ![rust](https://img.shields.io/badge/rust-extension-orange)
 ![license](https://img.shields.io/badge/license-MIT-green)
@@ -74,8 +74,8 @@ Design choices that mattered:
 ## Quickstart
 
 ```bash
-git clone https://github.com/aryanj723/nifty-options-backtester
-cd nifty-options-backtester
+git clone https://github.com/aryanj723/index-options-backtester
+cd index-options-backtester
 ./setup.sh                                  # venv + deps + Rust build + smoke test
 source .venv/bin/activate
 pytest tests/ -q                            # full suite, no market data needed

@@ -2,7 +2,7 @@
 # setup.sh — bootstrap from a fresh clone (Linux / WSL / macOS).
 # On Windows: use WSL (native Windows + Rust + pyarrow is painful; WSL == Linux here).
 #
-#   git clone <repo> && cd nifty-options-backtester && ./setup.sh
+#   git clone <repo> && cd index-options-backtester && ./setup.sh
 #
 # Idempotent. Creates .venv, installs Python deps, installs Rust, builds the runner_rs
 # extension into the venv, optionally fetches a dataset parquet from Hugging Face

@@ -1,0 +1,412 @@
+{
+  "metrics": {
+    "total_pnl": -4867.06,
+    "max_drawdown": 0.029721,
+    "start_equity": 1000000.0,
+    "final_equity": 995132.94,
+    "peak_equity": 1008054.94,
+    "trade_count": 50
+  },
+  "trades": [
+    {
+      "symbol": "NIFTY24000PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 15.15,
+      "strategy_id": "C4_1",
+      "total_cost": 24.0383
+    },
+    {
+      "symbol": "NIFTY24200PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 41.0,
+      "strategy_id": "C4_1",
+      "total_cost": 27.3713
+    },
+    {
+      "symbol": "NIFTY24900CE",
+      "side": "BUY",
+      "qty": 715,
+      "price": 35.3,
+      "strategy_id": "IC_1",
+      "total_cost": 34.8347
+    },
+    {
+      "symbol": "NIFTY24100PE",
+      "side": "BUY",
+      "qty": 715,
+      "price": 32.4,
+      "strategy_id": "IC_1",
+      "total_cost": 33.9117
+    },
+    {
+      "symbol": "NIFTY24800CE",
+      "side": "SELL",
+      "qty": 715,
+      "price": 53.6,
+      "strategy_id": "IC_1",
+      "total_cost": 77.8332
+    },
+    {
+      "symbol": "NIFTY24200PE",
+      "side": "SELL",
+      "qty": 715,
+      "price": 50.25,
+      "strategy_id": "IC_1",
+      "total_cost": 74.4436
+    },
+    {
+      "symbol": "NIFTY24100PE",
+      "side": "SELL",
+      "qty": 715,
+      "price": 31.55,
+      "strategy_id": "IC_1",
+      "total_cost": 55.5227
+    },
+    {
+      "symbol": "NIFTY24800CE",
+      "side": "BUY",
+      "qty": 715,
+      "price": 54.9,
+      "strategy_id": "IC_1",
+      "total_cost": 41.0727
+    },
+    {
+      "symbol": "NIFTY24200PE",
+      "side": "BUY",
+      "qty": 715,
+      "price": 51.5,
+      "strategy_id": "IC_1",
+      "total_cost": 39.9906
+    },
+    {
+      "symbol": "NIFTY24000PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 18.9,
+      "strategy_id": "C4_1",
+      "total_cost": 25.3385
+    },
+    {
+      "symbol": "NIFTY24200PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 51.5,
+      "strategy_id": "C4_1",
+      "total_cost": 25.0901
+    },
+    {
+      "symbol": "NIFTY24900CE",
+      "side": "SELL",
+      "qty": 715,
+      "price": 34.4,
+      "strategy_id": "IC_1",
+      "total_cost": 58.4064
+    },
+    {
+      "symbol": "NIFTY24100PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 10.25,
+      "strategy_id": "C4_2",
+      "total_cost": 23.8966
+    },
+    {
+      "symbol": "NIFTY24300PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 32.65,
+      "strategy_id": "C4_2",
+      "total_cost": 26.6032
+    },
+    {
+      "symbol": "NIFTY24000PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 9.3,
+      "strategy_id": "C4_3",
+      "total_cost": 23.8691
+    },
+    {
+      "symbol": "NIFTY24200PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 29.35,
+      "strategy_id": "C4_3",
+      "total_cost": 26.2997
+    },
+    {
+      "symbol": "NIFTY24100PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 14.0,
+      "strategy_id": "C4_4",
+      "total_cost": 24.0051
+    },
+    {
+      "symbol": "NIFTY24300PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 41.95,
+      "strategy_id": "C4_4",
+      "total_cost": 27.4587
+    },
+    {
+      "symbol": "NIFTY24100PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 15.15,
+      "strategy_id": "C4_5",
+      "total_cost": 24.0383
+    },
+    {
+      "symbol": "NIFTY24300PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 44.65,
+      "strategy_id": "C4_5",
+      "total_cost": 27.707
+    },
+    {
+      "symbol": "NIFTY24000PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 3.7,
+      "strategy_id": "C4_3",
+      "total_cost": 23.9403
+    },
+    {
+      "symbol": "NIFTY24200PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 15.35,
+      "strategy_id": "C4_3",
+      "total_cost": 24.0441
+    },
+    {
+      "symbol": "NIFTY24100PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 7.7,
+      "strategy_id": "C4_4",
+      "total_cost": 24.3083
+    },
+    {
+      "symbol": "NIFTY24300PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 27.35,
+      "strategy_id": "C4_4",
+      "total_cost": 24.3913
+    },
+    {
+      "symbol": "NIFTY24100PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 7.7,
+      "strategy_id": "C4_5",
+      "total_cost": 24.3083
+    },
+    {
+      "symbol": "NIFTY24300PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 27.4,
+      "strategy_id": "C4_5",
+      "total_cost": 24.3928
+    },
+    {
+      "symbol": "NIFTY24100PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 4.4,
+      "strategy_id": "C4_2",
+      "total_cost": 24.0047
+    },
+    {
+      "symbol": "NIFTY24300PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 17.4,
+      "strategy_id": "C4_2",
+      "total_cost": 24.1034
+    },
+    {
+      "symbol": "NIFTY23900PE",
+      "side": "BUY",
+      "qty": 260,
+      "price": 40.2,
+      "strategy_id": "TH_1",
+      "total_cost": 28.2524
+    },
+    {
+      "symbol": "NIFTY25500CE",
+      "side": "BUY",
+      "qty": 260,
+      "price": 45.5,
+      "strategy_id": "TH_1",
+      "total_cost": 28.8658
+    },
+    {
+      "symbol": "NIFTY24400PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 37.55,
+      "strategy_id": "C4_6",
+      "total_cost": 24.6864
+    },
+    {
+      "symbol": "NIFTY24600PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 65.95,
+      "strategy_id": "C4_6",
+      "total_cost": 29.6663
+    },
+    {
+      "symbol": "NIFTY24400PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 31.3,
+      "strategy_id": "C4_7",
+      "total_cost": 24.5056
+    },
+    {
+      "symbol": "NIFTY24600PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 59.25,
+      "strategy_id": "C4_7",
+      "total_cost": 29.05
+    },
+    {
+      "symbol": "NIFTY24400PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 35.0,
+      "strategy_id": "C4_8",
+      "total_cost": 24.6127
+    },
+    {
+      "symbol": "NIFTY24600PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 65.3,
+      "strategy_id": "C4_8",
+      "total_cost": 29.6065
+    },
+    {
+      "symbol": "NIFTY24300PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 37.4,
+      "strategy_id": "C4_9",
+      "total_cost": 24.6821
+    },
+    {
+      "symbol": "NIFTY24500PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 69.35,
+      "strategy_id": "C4_9",
+      "total_cost": 29.979
+    },
+    {
+      "symbol": "NIFTY24300PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 21.15,
+      "strategy_id": "C4_9",
+      "total_cost": 25.5454
+    },
+    {
+      "symbol": "NIFTY24500PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 43.95,
+      "strategy_id": "C4_9",
+      "total_cost": 24.8716
+    },
+    {
+      "symbol": "NIFTY24300PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 35.1,
+      "strategy_id": "C4_10",
+      "total_cost": 24.6156
+    },
+    {
+      "symbol": "NIFTY24500PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 65.2,
+      "strategy_id": "C4_10",
+      "total_cost": 29.5973
+    },
+    {
+      "symbol": "NIFTY24300PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 7.5,
+      "strategy_id": "C4_10",
+      "total_cost": 24.2899
+    },
+    {
+      "symbol": "NIFTY24500PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 26.65,
+      "strategy_id": "C4_10",
+      "total_cost": 24.3711
+    },
+    {
+      "symbol": "NIFTY24400PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 5.0,
+      "strategy_id": "C4_6",
+      "total_cost": 24.0599
+    },
+    {
+      "symbol": "NIFTY24600PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 19.05,
+      "strategy_id": "C4_6",
+      "total_cost": 24.1512
+    },
+    {
+      "symbol": "NIFTY24400PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 5.0,
+      "strategy_id": "C4_7",
+      "total_cost": 24.0599
+    },
+    {
+      "symbol": "NIFTY24600PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 19.05,
+      "strategy_id": "C4_7",
+      "total_cost": 24.1512
+    },
+    {
+      "symbol": "NIFTY24400PE",
+      "side": "SELL",
+      "qty": 65,
+      "price": 5.0,
+      "strategy_id": "C4_8",
+      "total_cost": 24.0599
+    },
+    {
+      "symbol": "NIFTY24600PE",
+      "side": "BUY",
+      "qty": 65,
+      "price": 19.1,
+      "strategy_id": "C4_8",
+      "total_cost": 24.1526
+    }
+  ]
+}

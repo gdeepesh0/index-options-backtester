@@ -1,0 +1,19 @@
+# Core runtime
+numpy>=1.24.0
+scipy>=1.10.0
+pandas>=2.0.0
+pyarrow>=14.0.0,<25        # runner_rs (arrow-rs 52) talks to pyarrow via the C data interface; 24.x verified
+python-dateutil>=2.8.0
+pytz>=2023.3
+requests>=2.31.0
+py_vollib>=1.0.1           # analytic greeks / BS (imported as `vollib`)
+# Data pipeline
+duckdb>=0.9.0              # parquet audits / out-of-core merge (backtest/preprocess.py)
+# Tests
+pytest>=7.4.0
+pytest-asyncio>=0.23.0     # async live-engine/execution test files
+# Broker / live
+growwapi>=1.0.0
+pyotp>=2.9.0               # TOTP for broker adapters
+# Optional: fetch a dataset parquet from Hugging Face Hub (see setup.sh)
+huggingface_hub>=0.20.0

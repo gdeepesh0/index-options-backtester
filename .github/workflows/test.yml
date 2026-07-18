@@ -1,0 +1,48 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            runner_rs/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('runner_rs/Cargo.lock') }}
+
+      - name: Install Python deps
+        run: |
+          python -m pip install -U pip wheel
+          python -m pip install -r requirements.txt
+
+      - name: Build runner_rs (Rust extension)
+        run: |
+          cd runner_rs && cargo build --release && cd ..
+          ABI=$(python -c 'import sysconfig;print(sysconfig.get_config_var("EXT_SUFFIX"))')
+          SITE=$(python -c 'import site;print(site.getsitepackages()[0])')
+          sudo mkdir -p "$SITE/runner_rs"
+          sudo cp runner_rs/target/release/librunner_rs.so "$SITE/runner_rs/runner_rs$ABI"
+          printf 'from .runner_rs import *\n' | sudo tee "$SITE/runner_rs/__init__.py" >/dev/null
+          python -c "import runner_rs; print('runner_rs import OK')"
+
+      - name: Run test suite (synthetic data — no dataset required)
+        run: python -m pytest tests/ -q

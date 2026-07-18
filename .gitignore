@@ -1,0 +1,17 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+*.so
+*.log
+runner_rs/target/
+historical_data/
+master_data/
+upstox_data/
+sensex_data/
+tests/e2e/fixtures/merged.parquet
+tests/e2e/fixtures/mock_data/merged.parquet
+tests/e2e/logs/
+examples/_fixtures/
+*.egg-info/
+.pytest_cache/

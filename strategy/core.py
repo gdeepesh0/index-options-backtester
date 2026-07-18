@@ -775,11 +775,7 @@ class TradingEngine:
                             qty = min(qty, broker_qty)
                         if prod==PR.MIS or exp==today_str:
                             xside=SD.SELL if side==SD.BUY else SD.BUY
-                            underlying = "NIFTY"
-                            for idx in s.cfg.get("INDICES", {}):
-                                if sym.startswith(idx):
-                                    underlying = idx
-                                    break
+                            underlying = underlying_of(sym, s.cfg)
                             freeze = s.cfg.get("FREEZE_LIMITS", {}).get(underlying, 1800)
                             lot = s.cfg.get("INDICES", {}).get(underlying, {}).get("lot", 50)
                             try: freeze = int(freeze)
@@ -1669,7 +1665,7 @@ class TradingEngine:
                     if not leg_exp:
                         continue
                     if TradingEngine._calendar_roll_due(leg_exp, datetime.now(IST)):
-                      idn = next((ix for ix in sorted(s.cfg.get("INDICES", {}), key=len, reverse=True) if sym.startswith(ix)), "NIFTY")
+                      idn = underlying_of(sym, s.cfg)
                       cal_positions=[pp for pp in s.pt.get_positions("CL") if pp.get("symbol","").startswith(idn)]
                       cal_syms={pp.get("symbol","") for pp in cal_positions}
                       if any(o.is_exit and o.symbol in cal_syms for o in s.osm.get_open_orders()): continue
@@ -1835,11 +1831,7 @@ class TradingEngine:
                 xside = SD.SELL if side == SD.BUY else SD.BUY
                 prod = p.get("product", PR.NRML)
                 
-                underlying = "NIFTY"
-                for idx in s.cfg.get("INDICES", {}):
-                    if sym.startswith(idx):
-                        underlying = idx
-                        break
+                underlying = underlying_of(sym, s.cfg)
                 freeze = s.cfg.get("FREEZE_LIMITS", {}).get(underlying, 1800)
                 lot = s.cfg.get("INDICES", {}).get(underlying, {}).get("lot", 50)
                 try: freeze = int(freeze)

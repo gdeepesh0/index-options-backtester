@@ -725,6 +725,17 @@ class OptionChainLoader:
         else:
             sym_map = self._build_sym_map_py(start, end, underlying, expiry)
 
+        # Prefix-shadow filter: attribution is startswith(underlying), so when a
+        # DIFFERENT configured label extends this one (NIFTY vs NIFTYNXT50) its
+        # rows would leak into this chain — drop them. No-op when no configured
+        # label shadows `underlying` (the common case).
+        import strategy as _st
+        _shadows = [k for k in _st.CFG.get("INDICES", {})
+                    if k != underlying and k.startswith(underlying)]
+        if _shadows:
+            sym_map = {k: v for k, v in sym_map.items()
+                       if not any(str(v.get("trading_symbol", k)).startswith(_s) for _s in _shadows)}
+
         # Workstream B: spread-profile override applied once per (ts, und, expiry)
         # BEFORE caching — covers the Rust and Python builds identically.
         sym_map = self._apply_spread_profile(sym_map, nearest)

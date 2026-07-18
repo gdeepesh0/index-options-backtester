@@ -401,14 +401,10 @@ class RiskController:
                 sd=SD.SELL if bqty>0 else SD.BUY
                 prod=PR.MIS if (bp.get("product")or"").upper()=="MIS" else PR.NRML
                 
-                underlying = "NIFTY"
                 cfg = getattr(s, "cfg", None)
                 if not isinstance(cfg, dict):
                     cfg = {}
-                for idx in cfg.get("INDICES", {}):
-                    if sym.startswith(idx):
-                        underlying = idx
-                        break
+                underlying = underlying_of(sym, cfg)
                 freeze = cfg.get("FREEZE_LIMITS", {}).get(underlying, 1800)
                 lot = cfg.get("INDICES", {}).get(underlying, {}).get("lot", 50)
                 try:

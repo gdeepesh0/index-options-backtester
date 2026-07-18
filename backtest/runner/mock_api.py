@@ -242,11 +242,14 @@ class MockGrowwAPI:
         
         if last_px <= 0:
             ts = get_virtual_dt()
-            und_name = "NIFTY"
-            for idx in ("BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "NIFTYNXT50"):
-                if trading_symbol.startswith(idx):
-                    und_name = idx
-                    break
+            import strategy as st
+            und_name = st.underlying_of(trading_symbol, default=None)
+            if und_name is None:
+                und_name = "NIFTY"
+                for idx in ("BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "NIFTYNXT50"):
+                    if trading_symbol.startswith(idx):
+                        und_name = idx
+                        break
             spot = m._current_sb_spots.get(und_name, 0.0)
             if spot <= 0 and m._last_bid_ask and "_spot" in m._last_bid_ask:
                 spot = m._last_bid_ask["_spot"]

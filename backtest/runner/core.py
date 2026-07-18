@@ -77,16 +77,19 @@ def get_virtual_dt() -> datetime:
 
 
 def _get_symbol_lot_and_und(symbol: str) -> tuple[int, str]:
-    und_name = "NIFTY"
-    for idx in ("BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "NIFTYNXT50", "NIFTY"):
-        if symbol.startswith(idx):
-            und_name = idx
-            break
-    else:
-        import re
-        m = re.match(r'^([A-Z]+)', symbol)
-        if m:
-            und_name = m.group(1)
+    # Configured labels first (longest-prefix-wins), then the historical NSE
+    # names, then a bare letters-prefix guess.
+    import strategy as st
+    und_name = st.underlying_of(symbol, default=None)
+    if und_name is None:
+        for idx in ("BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "NIFTYNXT50", "NIFTY"):
+            if symbol.startswith(idx):
+                und_name = idx
+                break
+        else:
+            import re
+            m = re.match(r'^([A-Z]+)', symbol)
+            und_name = m.group(1) if m else "NIFTY"
     dt = get_virtual_dt()
     date_val = dt.date() if dt else dtdate(2026, 6, 8)
     from .pricing import PricingEngine
@@ -233,7 +236,8 @@ def _get_conservative_mark(ba: dict, side, bid_ask: dict, sym: str = "", expiry:
     def _fallback():
         if sym and bid_ask is not None:
             import re; m = re.search(r"(\d+)(CE|PE)$", sym); strike = float(m.group(1)) if m else 0.0
-            _sym_spot_key = "_spot_BANKNIFTY" if sym.startswith("BANKNIFTY") else "_spot_NIFTY"
+            import strategy as st
+            _sym_spot_key = f"_spot_{st.underlying_of(sym)}"
             _own_q = bid_ask.get((sym, expiry)) or bid_ask.get(sym, {})
             spot_val = bid_ask.get(_sym_spot_key, bid_ask.get("_spot", (_own_q or {}).get("ltp", strike if strike > 0 else 100)))
             opt_type = "CE" if "CE" in sym else "PE"

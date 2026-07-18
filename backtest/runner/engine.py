@@ -539,6 +539,15 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
     if not enabled_underlyings:
         cfg["INDICES"]["NIFTY"] = {"modules": [1], "enabled": True, "lot": 65}
         enabled_underlyings = ["NIFTY"]
+    # Label hygiene: chain attribution is prefix-based, so one enabled label being
+    # a prefix of another (NIFTY vs NIFTYNXT50) relies on the loader's shadow
+    # filter + longest-prefix symbol resolution. Surface it loudly.
+    for _a in enabled_underlyings:
+        for _b in enabled_underlyings:
+            if _a != _b and _b.startswith(_a):
+                print(f"WARNING: index label '{_a}' is a prefix of enabled label '{_b}' — "
+                      f"symbols resolve longest-prefix-first and chains are shadow-filtered; "
+                      f"prefer prefix-free labels if possible")
 
     for und_name in enabled_underlyings:
         mod_nums = cfg["INDICES"][und_name].get("modules", [])

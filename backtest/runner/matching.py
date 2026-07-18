@@ -13,6 +13,12 @@ from functools import wraps
 from .core import *
 from .pricing import *
 
+
+def _und_spot_key(sym):
+    """bid_ask spot-key for a symbol via the configured-label resolver."""
+    import strategy as st
+    return f"_spot_{st.underlying_of(sym)}"
+
 # Hot-loop debug prints (per-tick / per-order) dominate runtime under capture_output and are
 # pure leftover diagnostics. Gated OFF by default; set BACKTEST_DEBUG_MATCH=1 to re-enable.
 _MDBG = os.environ.get("BACKTEST_DEBUG_MATCH", "") == "1"
@@ -459,7 +465,7 @@ class MatchingEngine:
                         if m: strike = float(m.group(1))
                     
                     # Use pre-cached symbol attributes
-                    _sym_spot_key = ord.get("_sym_spot_key", "_spot_NIFTY")
+                    _sym_spot_key = ord.get("_sym_spot_key") or _und_spot_key(sym)
                     spot_val = bid_ask.get(_sym_spot_key, bid_ask.get("_spot", bid_ask.get(sym, {}).get("ltp", strike if strike > 0 else 100)))
                     
                     opt_type = ord.get("_opt_type", "CE")
@@ -545,7 +551,7 @@ class MatchingEngine:
             exec_qty = min(rem_qty, absorb_limit)
 
             # Phase A4: Probabilistic fill gate (not 100% of executable orders fill)
-            _sym_spot_key = ord.get("_sym_spot_key", "_spot_NIFTY")
+            _sym_spot_key = ord.get("_sym_spot_key") or _und_spot_key(ord.get("symbol", ""))
             spot = bid_ask.get(_sym_spot_key, bid_ask.get("_spot", 0)) if isinstance(bid_ask, dict) else 0
             fill_prob = self.fill_probability
             if ot == "MARKET":
@@ -1028,16 +1034,14 @@ class MatchingEngine:
                 if last_sym_ba and last_sym_ba.get("ltp", 0) > 0:
                     mtm_px = last_sym_ba.get("ltp")
                 else:
-                    import re
-                    sm = re.search(r'^(NIFTY|BANKNIFTY)(.*)(CE|PE)$', sym)
-                    if sm:
-                        und = sm.group(1)
-                        middle = sm.group(2)
-                        opt_type = sm.group(3)
+                    import strategy as st
+                    und = st.underlying_of(sym, getattr(self, "cfg", None) or None, default=None)
+                    if und is not None and sym.endswith(("CE", "PE")):
+                        opt_type = sym[-2:]
                         strike = _parse_strike_from_symbol(sym)
                         if strike > 0:
                             strike_val = str(int(strike)) if strike == int(strike) else str(strike)
-                            _sym_spot_key = "_spot_BANKNIFTY" if sym.startswith("BANKNIFTY") else "_spot_NIFTY"
+                            _sym_spot_key = f"_spot_{und}"
                             spot_val = ba.get(_sym_spot_key, ba.get("_spot", self._last_bid_ask.get(_sym_spot_key, self._last_bid_ask.get("_spot", strike))))
                             otm_pct = abs(strike - spot_val) / spot_val
                             import strategy as st

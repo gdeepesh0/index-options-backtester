@@ -9,9 +9,28 @@ from collections import defaultdict
 from dataclasses import dataclass
 from enum import Enum,auto
 
+def underlying_of(symbol, cfg=None, default="NIFTY"):
+    """Resolve a trading symbol to its configured underlying label.
+
+    Longest-prefix-wins over CFG['INDICES'] keys so a label that is a prefix of
+    another (NIFTY vs NIFTYNXT50) never claims the longer label's symbols.
+    Returns `default` when no configured label matches (pass default=None to
+    detect a miss).
+    """
+    if cfg is None:
+        import strategy as _st
+        cfg = getattr(_st, "CFG", {})
+    sym = str(symbol or "")
+    indices = cfg.get("INDICES", {}) if isinstance(cfg, dict) else {}
+    for ix in sorted(indices, key=len, reverse=True):
+        if ix and sym.startswith(ix):
+            return ix
+    return default
+
+
 def get_lot(cfg, symbol):
     if not symbol: return 65
-    ix=next((idx for idx in cfg.get('INDICES',{}) if symbol.startswith(idx)), symbol)
+    ix=underlying_of(symbol, cfg, default=symbol)
 
 from .config import *
 from .types import *
@@ -268,7 +287,7 @@ class PositionTracker:
                 q = ba.get((sym, exp)) or ba.get(sym) if isinstance(ba, dict) else None
                 spot = 0
                 if isinstance(ba, dict):
-                    underlying = next((ix for ix in cfg.get("INDICES", {}) if sym.startswith(ix)), "NIFTY")
+                    underlying = underlying_of(sym, cfg)
                     spot = ba.get(f"_spot_{underlying}", 0) or ba.get("_spot", 0)
                 m_sym = re.search(r"(CE|PE)$", sym)
                 intrinsic = 0.0

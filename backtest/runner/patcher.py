@@ -1850,7 +1850,8 @@ async def _eod_flatten(pt, osm, matching, adapter, ca, ex, bid_ask, underlying, 
                     import re
                     m = re.search(r'(\d+)(CE|PE)$', sym)
                     if m: strike = float(m.group(1))
-                _sym_spot_key = "_spot_BANKNIFTY" if sym.startswith("BANKNIFTY") else "_spot_NIFTY"
+                import strategy as st
+                _sym_spot_key = f"_spot_{st.underlying_of(sym)}"
                 spot_val = bid_ask.get(_sym_spot_key, bid_ask.get("_spot", (bid_ask.get(_pkey) or bid_ask.get(sym, {})).get("ltp", strike if strike > 0 else 100)))
                 opt_type = "CE" if "CE" in sym else "PE"
                 intrinsic = max(0.0, spot_val - strike) if opt_type == "CE" else max(0.0, strike - spot_val)

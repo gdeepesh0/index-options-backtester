@@ -23,6 +23,12 @@ CFG={
     # multiplier = clamp(k - rv/iv, floor, 1) so deployment shrinks as realized vol expands vs implied.
     # Disabled by default (multiplier stays 1.0 -> inert). Regime book turns it on. See strategy/risk.py.
     "SIZE_THROTTLE":{"enabled":False,"k":2.0,"floor":0.0},
+    # Per-index keys: modules, enabled, lot, expiry_rule (WEEKLY|MONTHLY), freeze_quantity.
+    # Optional (v0.2 generic-index support): lot_schedule [["YYYY-MM-DD", lot], ...] (date-tiered,
+    # beats everything), strike_step (synthetic-chain strike interval, default 50), fallback_spot
+    # (moneyness sim when no live spot), expiry_weekday (synthetic expiry calendar). Known NSE
+    # names (NIFTY/BANKNIFTY/FINNIFTY/MIDCPNIFTY/SENSEX/NIFTYNXT50) get their historical lot
+    # tiering automatically; any other label MUST set lot or lot_schedule.
     "INDICES":{
         "NIFTY":{"modules":[1,2,3,4,5],"enabled":True,"lot":65,"expiry_rule":"WEEKLY","freeze_quantity":1800}
     },
@@ -145,7 +151,15 @@ def _parse_expiry_from_symbol(symbol: str) -> str:
         import calendar
         from datetime import date as dtdate_cls, timedelta
         idx_weekday = 3 # Thursday default
-        if symbol.startswith("MIDCPNIFTY"):
+        # Configured per-index expiry_weekday wins; name-keyed history as fallback.
+        _cfg_wd = None
+        for _ix in sorted(CFG.get("INDICES", {}), key=len, reverse=True):
+            if symbol.startswith(_ix):
+                _cfg_wd = CFG["INDICES"][_ix].get("expiry_weekday")
+                break
+        if _cfg_wd is not None:
+            idx_weekday = int(_cfg_wd)
+        elif symbol.startswith("MIDCPNIFTY"):
             idx_weekday = 0 # Monday
         elif symbol.startswith("FINNIFTY"):
             idx_weekday = 1 # Tuesday

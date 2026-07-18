@@ -106,6 +106,9 @@ class Module4BullPutSpread(_BS):
         return SS(strategy_id="C4",module=4,underlying=underlying,legs=legs,opportunity_score=int(iv_pct),capital_required=crq,expiry=exp_str)
     @staticmethod
     def check_physical_settlement(cfg,underlying,strike,ip,expiry_date,current_date,is_put=True):
+        # Every configured INDICES label is an index => cash-settled, no physical
+        # delivery. The name list is only a legacy fallback for unconfigured use.
+        if str(underlying).upper() in {str(k).upper() for k in (cfg or {}).get("INDICES", {})}: return False,""
         if any(idx in str(underlying).upper() for idx in ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "NIFTYNXT50")): return False,""
         try:exp_d=datetime.strptime(expiry_date,"%Y-%m-%d").date();dl=(exp_d-current_date).days
         except Exception:return True,"MALFORMED_DATE"

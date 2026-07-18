@@ -129,7 +129,7 @@ class ExecutionSequencer:
                     _strike = _parse_strike_from_symbol(leg["symbol"])
                     _moneyness = 0.0
                     if _strike and _strike > 0:
-                        _spot = (s.engine._live_idx.get(sig.underlying, 0) if s.engine and hasattr(s.engine, "_live_idx") else 0) or (24000.0 if sig.underlying == "NIFTY" else 48000.0)
+                        _spot = (s.engine._live_idx.get(sig.underlying, 0) if s.engine and hasattr(s.engine, "_live_idx") else 0) or float(CFG.get("INDICES", {}).get(sig.underlying, {}).get("fallback_spot") or (24000.0 if sig.underlying == "NIFTY" else 48000.0))
                         if _spot > 0:
                             _moneyness = abs(_strike - _spot) / _spot
                     

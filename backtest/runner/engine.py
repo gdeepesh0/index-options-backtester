@@ -590,8 +590,27 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                 dt_val = day_groups[0][0]["_ts"].date()
             else:
                 dt_val = dtdate.today()
-            cfg["INDICES"][ix]["lot"] = PricingEngine.lot_size_for(dt_val, ix)
-            cfg["INDICES"][ix]["freeze_quantity"] = cfg.get("FREEZE_LIMITS", {}).get(ix, FREEZE_DEFAULTS.get(ix, 1800))
+            # Lot precedence: explicit lot_schedule > historical table for the
+            # known NSE names > static config lot > hard error. Arbitrary labels
+            # must configure their lot; known names keep the date-tiered history.
+            _ix_cfg = cfg["INDICES"][ix]
+            _sched = _ix_cfg.get("lot_schedule")
+            if _sched:
+                _lot = None
+                for _from, _l in sorted(_sched, key=lambda r: str(r[0])):
+                    if str(dt_val) >= str(_from):
+                        _lot = int(_l)
+                if _lot is None:
+                    raise RuntimeError(f"INDICES['{ix}'] lot_schedule has no entry on/before {dt_val}")
+                _ix_cfg["lot"] = _lot
+            elif ix in PricingEngine.KNOWN_LOT_INDICES:
+                _ix_cfg["lot"] = PricingEngine.lot_size_for(dt_val, ix)
+            elif _ix_cfg.get("lot"):
+                _ix_cfg["lot"] = int(_ix_cfg["lot"])
+            else:
+                raise RuntimeError(f"INDICES['{ix}'] needs 'lot' or 'lot_schedule' (unknown index label)")
+            _ix_cfg["freeze_quantity"] = cfg.get("FREEZE_LIMITS", {}).get(
+                ix, _ix_cfg.get("freeze_quantity") or FREEZE_DEFAULTS.get(ix, 1800))
 
     # Phase 5b: Create EX instance for signal routing
     ex = st.ExecutionSequencer(osm, adapter, rl, pt)

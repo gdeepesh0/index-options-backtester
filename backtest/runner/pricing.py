@@ -162,6 +162,17 @@ class PricingEngine:
     _BNF_THURSDAY_DATE = dtdate(2025, 1, 1)
     _EXPIRY_TUESDAY_DATE = dtdate(2025, 9, 1)  # NIFTY/BANKNIFTY standardized to Tuesday expiry from Sep 1, 2025
 
+    # Labels whose lot history the date-tiered table below actually knows.
+    # Anything else must configure INDICES[label]['lot'] / 'lot_schedule'.
+    KNOWN_LOT_INDICES = frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "NIFTYNXT50"})
+
+    def _step_for(self, underlying: str) -> int:
+        """Synthetic-chain strike interval: per-index config override, else the
+        engine-wide default (kept at 50 for backward compatibility)."""
+        import strategy as st
+        _step = st.CFG.get("INDICES", {}).get(underlying, {}).get("strike_step")
+        return int(_step) if _step else self.strike_step
+
     @staticmethod
     def lot_size_for(date_val, underlying: str = "NIFTY") -> int:
         if underlying == "BANKNIFTY":
@@ -188,6 +199,10 @@ class PricingEngine:
 
     @staticmethod
     def expiry_weekday_for(date_val, underlying: str = "NIFTY") -> int:
+        import strategy as st
+        _wd = st.CFG.get("INDICES", {}).get(underlying, {}).get("expiry_weekday")
+        if _wd is not None:
+            return int(_wd)
         if underlying == "BANKNIFTY":
             if date_val < PricingEngine._BNF_THURSDAY_DATE:
                 return PricingEngine._EXPIRY_WEEKDAY_WEDNESDAY
@@ -199,8 +214,10 @@ class PricingEngine:
     def _expiry_dates(self, current_date, count: int = 8,
                       current_time = None,
                       underlying: str = "NIFTY") -> list[str]:
-        self._expiry_rules["BANKNIFTY"] = "MONTHLY"
-        self._expiry_rules["NIFTY"] = "WEEKLY"
+        # Seed legacy defaults WITHOUT clobbering config-wired rules — INDICES
+        # expiry_rule (wired in engine setup) must win for any label.
+        self._expiry_rules.setdefault("BANKNIFTY", "MONTHLY")
+        self._expiry_rules.setdefault("NIFTY", "WEEKLY")
         expiries = []
         # If virtual clock is before 15:30 EOD, include today in expiry scan
         include_today = False
@@ -256,10 +273,11 @@ class PricingEngine:
         dte = max((expiry_dt - current_time).total_seconds() / (365 * 24 * 3600), 0.002)
         exp_tag = expiry_dt.strftime("%d%b%y").upper()
 
-        atm = round(spot / self.strike_step) * self.strike_step
+        _step = self._step_for(underlying)
+        atm = round(spot / _step) * _step
         low = atm - self.strike_range
         high = atm + self.strike_range
-        K_vals = np.arange(low, high + self.strike_step, self.strike_step, dtype=float)
+        K_vals = np.arange(low, high + _step, _step, dtype=float)
         n_strikes = len(K_vals)
         if n_strikes == 0:
             return {"strikes": {}, "_expiry": specific_expiry, "_spot": spot, "_timestamp": current_time.isoformat()}
@@ -348,10 +366,11 @@ class PricingEngine:
         decay = self._intraday_decay(current_time)
         base_iv = rv * decay * 1.25
 
-        atm = round(spot / self.strike_step) * self.strike_step
+        _step = self._step_for(underlying)
+        atm = round(spot / _step) * _step
         low = atm - self.strike_range
         high = atm + self.strike_range
-        K_vals = np.arange(low, high + self.strike_step, self.strike_step, dtype=float)
+        K_vals = np.arange(low, high + _step, _step, dtype=float)
         n_strikes = len(K_vals)
         if n_strikes == 0:
             return {"strikes": {}, "_expiry": nearest_expiry, "expiry_dates": expiries,

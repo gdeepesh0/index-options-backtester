@@ -309,8 +309,10 @@ class MatchingEngine:
     def recalculate_total_margin(self) -> float:
         try:
             import runner_rs
+            import strategy as st
             spot_map = {}
-            for und in ("NIFTY", "BANKNIFTY"):
+            _cfg_unds = (getattr(self, "cfg", None) or st.CFG).get("INDICES", {}) or {}
+            for und in (_cfg_unds or ("NIFTY", "BANKNIFTY")):
                 _s_key = f"_spot_{und}"
                 if getattr(self, "_last_bid_ask", None):
                     if _s_key in self._last_bid_ask:
@@ -360,7 +362,10 @@ class MatchingEngine:
                                cached_strike: float = 0) -> float:
         """Estimate SPAN margin for a short option fill."""
         if lot_size is None:
-            lot_size = 30 if sym.startswith("BANKNIFTY") else 65
+            import strategy as st
+            lot_size = ((getattr(self, "cfg", None) or st.CFG).get("INDICES", {})
+                        .get(st.underlying_of(sym), {}).get("lot")
+                        or (30 if sym.startswith("BANKNIFTY") else 65))
         strike = cached_strike
         if strike <= 0:
             import re

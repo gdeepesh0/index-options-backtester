@@ -257,6 +257,22 @@ class MockGL:
             self._ap.close()
 
 
+def _resolve_lot_for_date(ix_cfg: dict, ix: str, date_val):
+    """Per-index lot for a date: lot_schedule > known-name historical table >
+    static config lot. Returns None when nothing resolves (caller decides)."""
+    _sched = ix_cfg.get("lot_schedule")
+    if _sched:
+        _lot = None
+        for _from, _l in sorted(_sched, key=lambda r: str(r[0])):
+            if str(date_val) >= str(_from):
+                _lot = int(_l)
+        return _lot
+    if ix in PricingEngine.KNOWN_LOT_INDICES:
+        return PricingEngine.lot_size_for(date_val, ix)
+    _static = ix_cfg.get("lot")
+    return int(_static) if _static else None
+
+
 async def _run_backtest_async_inner(data_file: str, start: str = None, end: str = None,
                               fast_mode: bool = False,
                               accurate_mode: bool = False,
@@ -264,6 +280,7 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                               risk_free_rate: float = 0.065,
                               data_dir: str = "",
                               banknifty_data_file: str = None,
+                              spot_files: dict = None,
                               cfg_overrides: dict = None) -> dict:
     """Async daily lifecycle backtest loop with real historical F&O data.
 
@@ -296,44 +313,53 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
     bars = filter_market_hours(bars)
     print(f"Loaded {len(bars)} bars (market-hours filtered) from {data_file}")
 
-    # 2b. Load BANKNIFTY spot data (optional, for multi-underlying backtests)
-    bnf_bar_by_ts: dict = {}  # {datetime -> dict} timestamp-indexed BNF bar lookup
-    bnf_close_by_ts: dict = {}  # timestamp-indexed BNF spot lookup (Issue 7 UnboundLocalError fix)
-    if not banknifty_data_file:
-        # Auto-detect: look for banknifty_spot.csv in same directory as data_file
+    # 2b. Load additional per-index spot data (multi-underlying backtests).
+    # spot_files = {label: csv_path} for every NON-primary index; the legacy
+    # banknifty_data_file kwarg maps to {"BANKNIFTY": path}, and the legacy
+    # banknifty_spot.csv sibling of data_file is still auto-detected.
+    aux_bar_by_ts: dict = {}    # {label: {ts: bar}}
+    aux_close_by_ts: dict = {}  # {label: {ts: close}}
+    aux_sorted_ts: dict = {}    # {label: sorted ts list}
+    _spot_files = {k: v for k, v in (spot_files or {}).items() if v}
+    if banknifty_data_file and "BANKNIFTY" not in _spot_files:
+        _spot_files["BANKNIFTY"] = banknifty_data_file
+    if "BANKNIFTY" not in _spot_files:
         _candidate = os.path.join(os.path.dirname(os.path.abspath(data_file)), "banknifty_spot.csv")
         if os.path.exists(_candidate):
-            banknifty_data_file = _candidate
-    if banknifty_data_file and os.path.exists(banknifty_data_file):
-        bnf_raw = load_csv_data(banknifty_data_file, start, end)
-        bnf_raw = filter_market_hours(bnf_raw)
-        _bnf_sorted_ts = sorted(b["_ts"] for b in bnf_raw)
-        for b in bnf_raw:
-            bnf_bar_by_ts[b["_ts"]] = b
-            bnf_close_by_ts[b["_ts"]] = float(b.get("close", 0))
-        print(f"Loaded {len(bnf_raw)} BANKNIFTY bars from {banknifty_data_file}")
-    else:
-        _bnf_sorted_ts = []
+            _spot_files["BANKNIFTY"] = _candidate
+    for _lbl in list(_spot_files):
+        _path = _spot_files[_lbl]
+        if not os.path.exists(_path):
+            print(f"WARNING: spot file for '{_lbl}' not found: {_path}")
+            _spot_files.pop(_lbl)
+            continue
+        _raw = filter_market_hours(load_csv_data(_path, start, end))
+        aux_bar_by_ts[_lbl] = {b["_ts"]: b for b in _raw}
+        aux_close_by_ts[_lbl] = {b["_ts"]: float(b.get("close", 0)) for b in _raw}
+        aux_sorted_ts[_lbl] = sorted(aux_bar_by_ts[_lbl])
+        print(f"Loaded {len(_raw)} {_lbl} bars from {_path}")
 
-    def _lookup_bnf_bar(ts_val: datetime) -> dict | None:
-        """Look up BANKNIFTY bar for a given timestamp. Exact match first, then nearest within 5 min."""
-        exact = bnf_bar_by_ts.get(ts_val)
+    def _lookup_aux_bar(lbl: str, ts_val: datetime) -> dict | None:
+        """Aux-index bar at ts: exact match first, then nearest within 5 min."""
+        _bmap = aux_bar_by_ts.get(lbl)
+        if not _bmap:
+            return None
+        exact = _bmap.get(ts_val)
         if exact is not None:
             return exact
-        if not _bnf_sorted_ts:
-            return None
-        idx = bisect.bisect_left(_bnf_sorted_ts, ts_val)
+        _sts = aux_sorted_ts.get(lbl) or []
+        idx = bisect.bisect_left(_sts, ts_val)
         best_ts = None
         for candidate_idx in (idx - 1, idx):
-            if 0 <= candidate_idx < len(_bnf_sorted_ts):
-                if best_ts is None or abs((_bnf_sorted_ts[candidate_idx] - ts_val).total_seconds()) < abs((best_ts - ts_val).total_seconds()):
-                    best_ts = _bnf_sorted_ts[candidate_idx]
+            if 0 <= candidate_idx < len(_sts):
+                if best_ts is None or abs((_sts[candidate_idx] - ts_val).total_seconds()) < abs((best_ts - ts_val).total_seconds()):
+                    best_ts = _sts[candidate_idx]
         if best_ts is not None and abs((best_ts - ts_val).total_seconds()) <= 300:
-            return bnf_bar_by_ts[best_ts]
+            return _bmap[best_ts]
         return None
 
-    def _lookup_bnf_spot(ts_val: datetime) -> float:
-        bar_val = _lookup_bnf_bar(ts_val)
+    def _lookup_aux_spot(lbl: str, ts_val: datetime) -> float:
+        bar_val = _lookup_aux_bar(lbl, ts_val)
         return float(bar_val.get("close", 0.0)) if bar_val else 0.0
 
     # Phase 4b: Group by trading day
@@ -342,11 +368,11 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
 
     # Build prev_day_close map for Phase 3c
     prev_close_map = build_prev_close_map(bars)
-    # Build BANKNIFTY prev_close map for circuit breaker
-    bnf_prev_close_map: dict[dtdate, float] = {}
-    if bnf_close_by_ts:
-        _bnf_bars_for_pcm = [{"_ts": ts, "close": px} for ts, px in bnf_close_by_ts.items()]
-        bnf_prev_close_map = build_prev_close_map(_bnf_bars_for_pcm)
+    # Per-aux-index prev_close maps for the circuit breaker
+    aux_prev_close_map: dict = {}
+    for _lbl, _cmap in aux_close_by_ts.items():
+        aux_prev_close_map[_lbl] = build_prev_close_map(
+            [{"_ts": ts, "close": px} for ts, px in _cmap.items()])
 
     # 3. Import strategy (now patched)
     # Import strategy after patches are in place (for virtual clock, datetime overrides)
@@ -391,11 +417,8 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
 
     # 4. Override CFG for backtest
     cfg = dict(st.CFG)
-    if not banknifty_data_file or not os.path.exists(banknifty_data_file):
-        import copy
-        if "BANKNIFTY" in cfg.get("INDICES", {}):
-            cfg["INDICES"] = copy.deepcopy(cfg["INDICES"])
-            cfg["INDICES"]["BANKNIFTY"]["enabled"] = False
+    # (Enabled indices with no spot source are disabled generically, with a loud
+    # warning, right before module construction — see the enabled_underlyings block.)
     cfg["MODE"] = "BACKTEST"
     cfg["BYPASS_SETTLING_WINDOW"] = True
     cfg["BATCH_WINDOW_SEC"] = 0  # disable batching in backtest; every request processes immediately
@@ -499,8 +522,11 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
     mock_api._matching = matching
     mock_api._pricing = pricing
     mock_api._csv_bars = bars
-    mock_api._bnf_bars = bnf_raw if banknifty_data_file and os.path.exists(banknifty_data_file) else []
-    mock_api._lookup_bnf_bar = _lookup_bnf_bar
+    mock_api._aux_bars_by_und = {lbl: [aux_bar_by_ts[lbl][t] for t in aux_sorted_ts[lbl]]
+                                 for lbl in aux_bar_by_ts}
+    mock_api._bnf_bars = mock_api._aux_bars_by_und.get("BANKNIFTY", [])
+    mock_api._lookup_aux_bar = _lookup_aux_bar
+    mock_api._lookup_bnf_bar = lambda ts_val: _lookup_aux_bar("BANKNIFTY", ts_val)
 
     mock_feed = MockGrowwFeed(mock_api)
     mock_api.feed = mock_feed
@@ -548,6 +574,15 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                 print(f"WARNING: index label '{_a}' is a prefix of enabled label '{_b}' — "
                       f"symbols resolve longest-prefix-first and chains are shadow-filtered; "
                       f"prefer prefix-free labels if possible")
+    # An enabled non-primary index with no spot source cannot trade honestly —
+    # disable it loudly (the legacy BANKNIFTY-only behavior, made generic).
+    if len(enabled_underlyings) > 1:
+        for _lbl in enabled_underlyings[1:]:
+            if _lbl not in aux_bar_by_ts:
+                print(f"WARNING: no spot data for enabled index '{_lbl}' "
+                      f"(pass spot_files={{'{_lbl}': <csv>}}) — disabling it for this run")
+                cfg["INDICES"][_lbl]["enabled"] = False
+        enabled_underlyings = [u for u in enabled_underlyings if cfg["INDICES"][u].get("enabled")]
 
     for und_name in enabled_underlyings:
         mod_nums = cfg["INDICES"][und_name].get("modules", [])
@@ -594,21 +629,12 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
             # known NSE names > static config lot > hard error. Arbitrary labels
             # must configure their lot; known names keep the date-tiered history.
             _ix_cfg = cfg["INDICES"][ix]
-            _sched = _ix_cfg.get("lot_schedule")
-            if _sched:
-                _lot = None
-                for _from, _l in sorted(_sched, key=lambda r: str(r[0])):
-                    if str(dt_val) >= str(_from):
-                        _lot = int(_l)
-                if _lot is None:
+            _lot = _resolve_lot_for_date(_ix_cfg, ix, dt_val)
+            if _lot is None:
+                if _ix_cfg.get("lot_schedule"):
                     raise RuntimeError(f"INDICES['{ix}'] lot_schedule has no entry on/before {dt_val}")
-                _ix_cfg["lot"] = _lot
-            elif ix in PricingEngine.KNOWN_LOT_INDICES:
-                _ix_cfg["lot"] = PricingEngine.lot_size_for(dt_val, ix)
-            elif _ix_cfg.get("lot"):
-                _ix_cfg["lot"] = int(_ix_cfg["lot"])
-            else:
                 raise RuntimeError(f"INDICES['{ix}'] needs 'lot' or 'lot_schedule' (unknown index label)")
+            _ix_cfg["lot"] = _lot
             _ix_cfg["freeze_quantity"] = cfg.get("FREEZE_LIMITS", {}).get(
                 ix, _ix_cfg.get("freeze_quantity") or FREEZE_DEFAULTS.get(ix, 1800))
 
@@ -651,23 +677,36 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
         _pprev = None
         for _ps in _p_bars:
             if _pprev is not None and _pprev > 0:
-                pricing.add_bar(_ps, _pprev)
+                pricing.add_bar(_ps, _pprev, underlying)
             _pprev = _ps
-    iv_pct = st.IVPercentile()
+        # Pre-seed per-index realized vol for aux indices from their own history
+        for _lbl in aux_bar_by_ts:
+            if _lbl not in enabled_underlyings:
+                continue
+            _ab = [float(aux_bar_by_ts[_lbl][t].get("close", 0))
+                   for t in aux_sorted_ts[_lbl] if t < _first_ts][-7500:]
+            _apv = None
+            for _asx in _ab:
+                if _apv is not None and _apv > 0:
+                    pricing.add_bar(_asx, _apv, _lbl)
+                _apv = _asx
+    iv_pct_by_und = {u: st.IVPercentile() for u in enabled_underlyings}
+    iv_pct = iv_pct_by_und.get(underlying) or st.IVPercentile()
     # (IV percentile seeded naturally from backtest bars; floor prevents zero-ivp regimes)
     # Must mirror the LIVE construction (core.py:736) exactly, else the backtest
     # under-represents M2: omitting slope_min defaulted it to 0.001 (20x the configured
     # momentum_slope_min=5e-05), so direction() was ~never set and M2.evaluate() was
     # never reached in backtest while it would fire live. Fidelity gap -> fixed.
-    momentum = st.MomentumTracker(
+    momentum_by_und = {u: st.MomentumTracker(
         period=cfg["MODULE_2"].get("momentum_period", 20),
         slope_min=cfg["MODULE_2"]["momentum_slope_min"],
-        candles_min=cfg["MODULE_2"]["momentum_candles"])
+        candles_min=cfg["MODULE_2"]["momentum_candles"]) for u in enabled_underlyings}
     if os.environ.get("EDGE_PROBE_MODE"):
         # Positive-control detector test (backtest-only, provably inert when unset).
         from .probe import ProbeMomentum
-        momentum = ProbeMomentum(momentum)
-        print(f"[EDGE-PROBE] momentum direction overridden: mode={momentum.mode}")
+        momentum_by_und = {u: ProbeMomentum(m) for u, m in momentum_by_und.items()}
+        print(f"[EDGE-PROBE] momentum direction overridden: mode={next(iter(momentum_by_und.values())).mode}")
+    momentum = momentum_by_und.get(underlying) or next(iter(momentum_by_und.values()))
 
     eod_ivs: list[float] = []
     equity_curve: list[tuple] = []
@@ -683,7 +722,8 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
     # Phase 3c: prev_day_close tracking
     sorted_dates = sorted(prev_close_map.keys())
     prev_day_close = None
-    _prev_bar_close = None  # For per-bar RV calculation
+    _prev_bar_close = None  # For per-bar RV calculation (primary index)
+    _prev_close_by_und: dict = {}  # per-index previous bar close (aux indices)
     # Find initial prev_close from day before first trading day
     if sorted_dates:
         first_date = day_groups[0][0]["_ts"].date()
@@ -753,10 +793,13 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
         current_bar_idx = bars.index(day_bars[0])
         mock_api._current_bar_idx = current_bar_idx
 
-        # Update lot size for this date
+        # Update lot size for this date (same precedence as setup: lot_schedule >
+        # known-name historical table > keep the validated static config lot)
         for ix in cfg.get("INDICES", {}):
             if cfg["INDICES"][ix].get("enabled"):
-                cfg["INDICES"][ix]["lot"] = PricingEngine.lot_size_for(current_date, ix)
+                _day_lot = _resolve_lot_for_date(cfg["INDICES"][ix], ix, current_date)
+                if _day_lot:
+                    cfg["INDICES"][ix]["lot"] = _day_lot
 
         # Seed IV percentile from previous EOD
         if eod_ivs:
@@ -775,18 +818,23 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
         if prev_day_close is not None:
             global _prev_close_ref; _prev_close_ref = prev_day_close
             mrc.set_prev_close(underlying, prev_day_close)
-        # Set BANKNIFTY prev_close for circuit breaker
-        if "BANKNIFTY" in enabled_underlyings and bnf_prev_close_map:
-            _bnf_sorted_dates = sorted(bnf_prev_close_map.keys())
-            _bnf_prev = None
-            for _bd in reversed(_bnf_sorted_dates):
+        # Set aux-index prev_close for the circuit breaker (any enabled non-primary index)
+        for _lbl in enabled_underlyings:
+            if _lbl == underlying:
+                continue
+            _pmap = aux_prev_close_map.get(_lbl)
+            if not _pmap:
+                continue
+            _sorted_dates = sorted(_pmap.keys())
+            _aux_prev = None
+            for _bd in reversed(_sorted_dates):
                 if _bd < current_date:
-                    _bnf_prev = bnf_prev_close_map[_bd]
+                    _aux_prev = _pmap[_bd]
                     break
-            if _bnf_prev is None:
-                _bnf_prev = bnf_prev_close_map.get(_bnf_sorted_dates[0], 50000.0)
-            if _bnf_prev is not None:
-                mrc.set_prev_close("BANKNIFTY", _bnf_prev)
+            if _aux_prev is None:
+                _aux_prev = _pmap.get(_sorted_dates[0])
+            if _aux_prev is not None:
+                mrc.set_prev_close(_lbl, _aux_prev)
 
         # Phase 4c step 2: Intraday loop with sub-bar processing (Phase C)
         for bar in day_bars:
@@ -816,11 +864,15 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                         early_stop_triggered = True
                         break
             spot = close_px  # default for backward compat
-            # Per-underlying spot: NIFTY uses close_px, BANKNIFTY uses its own CSV
-            _bnf_spot = _lookup_bnf_spot(ts) if bnf_close_by_ts else 0.0
+            # Per-underlying spot: the primary index uses close_px, every other
+            # enabled index reads its own spot series.
             spot_by_underlying: dict[str, float] = {primary_underlying: spot}
-            if "BANKNIFTY" in enabled_underlyings and _bnf_spot > 0:
-                spot_by_underlying["BANKNIFTY"] = _bnf_spot
+            for _lbl in enabled_underlyings:
+                if _lbl == primary_underlying or _lbl not in aux_close_by_ts:
+                    continue
+                _aux_spot = _lookup_aux_spot(_lbl, ts)
+                if _aux_spot > 0:
+                    spot_by_underlying[_lbl] = _aux_spot
             # Maintain a cache of last known spots to prevent NIFTY fallback leaks
             for k, v in spot_by_underlying.items():
                 _last_known_spots[k] = v
@@ -861,30 +913,38 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                 is_last = (sb_idx == len(sub_spots) - 1)
                 spot = sb_spot
                 # Per-underlying spot for this sub-bar: primary uses sub-bar spot,
-                # BANKNIFTY uses synchronized sub-bar spot derived from its own CSV OHLC (Issue 7)
+                # aux indices use synchronized sub-bar spots from their own CSV OHLC (Issue 7)
                 _sb_spot_by_und = dict(spot_by_underlying)
                 _sb_spot_by_und[primary_underlying] = spot
-                if "BANKNIFTY" in enabled_underlyings and bnf_bar_by_ts:
-                    bnf_bar = _lookup_bnf_bar(ts)
-                    if bnf_bar:
-                        b_close = float(bnf_bar.get("close", 0))
-                        b_open = float(bnf_bar.get("open", b_close))
-                        b_high = float(bnf_bar.get("high", b_close))
-                        b_low = float(bnf_bar.get("low", b_close))
-                        if len(sub_spots) == 4:
-                            if sub_spots[1] == low_px:
-                                bnf_sub_spots = [b_open, b_low, b_high, b_close]
-                            else:
-                                bnf_sub_spots = [b_open, b_high, b_low, b_close]
-                            _sb_spot_by_und["BANKNIFTY"] = bnf_sub_spots[sb_idx]
+                for _lbl in enabled_underlyings:
+                    if _lbl == primary_underlying or _lbl not in aux_bar_by_ts:
+                        continue
+                    _abar = _lookup_aux_bar(_lbl, ts)
+                    if _abar and len(sub_spots) == 4:
+                        b_close = float(_abar.get("close", 0))
+                        b_open = float(_abar.get("open", b_close))
+                        b_high = float(_abar.get("high", b_close))
+                        b_low = float(_abar.get("low", b_close))
+                        if sub_spots[1] == low_px:
+                            _aux_sub_spots = [b_open, b_low, b_high, b_close]
+                        else:
+                            _aux_sub_spots = [b_open, b_high, b_low, b_close]
+                        _sb_spot_by_und[_lbl] = _aux_sub_spots[sb_idx]
                 matching._current_sb_spots = _sb_spot_by_und
 
-                # Update momentum and RV only once per bar (on close sub-point)
+                # Update momentum and RV only once per bar (on close sub-point),
+                # PER INDEX — each index's trackers see its own spot series (live parity)
                 if sb_spot == close_px or is_last:
-                    momentum.add_candle(spot)
-                    if _prev_bar_close is not None and _prev_bar_close > 0:
-                        rv_calc.add_bar(spot, _prev_bar_close)
-                        pricing.add_bar(spot, _prev_bar_close, "NIFTY")
+                    for _lbl in enabled_underlyings:
+                        _lsp = _sb_spot_by_und.get(_lbl, spot)
+                        _mt = momentum_by_und.get(_lbl)
+                        if _mt is not None:
+                            _mt.add_candle(_lsp)
+                        _pcv = _prev_bar_close if _lbl == primary_underlying else _prev_close_by_und.get(_lbl)
+                        if _pcv is not None and _pcv > 0:
+                            if _lbl == primary_underlying:
+                                rv_calc.add_bar(_lsp, _pcv)
+                            pricing.add_bar(_lsp, _pcv, _lbl)
 
                 # Reuse cached chains & bid_ask for sub-bar 2+ (same timestamp)
                 if _cached_chains is not None and _option_loader is not None:
@@ -918,7 +978,7 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                     chains.clear(); chains.update(_chains)
                     expiries = chain.get("expiry_dates", [])
 
-                    rv_val = pricing.realized_vol()
+                    rv_val = pricing.realized_vol(primary_underlying)
                     base_iv = rv_val * 1.25
                     # Use chain ATM IV for iv_pct when available, fallback to RV-derived
                     _atm_iv_for_pct = base_iv * 100
@@ -1009,6 +1069,7 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                                         "ltp": float(row.get("ltp", 0)),
                                         "iv": float(row.get("iv", 0)),
                                         "rv": 0.0,  # placeholder, set below
+                                        "_und": und_name,
                                         "delta": _get_greek(row, "delta"),
                                         "gamma": _get_greek(row, "gamma"),
                                         "theta": _get_greek(row, "theta"),
@@ -1033,6 +1094,7 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                                             "ltp": float(row.get("ltp", 0)),
                                             "iv": float(row.get("iv", 0)),
                                             "rv": 0.0,
+                                            "_und": und_name,
                                             "delta": _get_greek(row, "delta"),
                                             "gamma": _get_greek(row, "gamma"),
                                             "theta": _get_greek(row, "theta"),
@@ -1045,31 +1107,40 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                     _cached_back_chain = back_chain
                     _cached_back_iv = back_iv
 
-                rv_val = pricing.realized_vol()
+                # PER-INDEX vol state (live parity: core.py keys rv/momentum/iv_pct
+                # per index): each enabled underlying gets its own realized vol,
+                # chain ATM IV, and IV percentile from ITS OWN chain + spot.
+                _rv_by_und = {}; _atm_by_und = {}; _ivp_by_und = {}
+                for _vu in enabled_underlyings:
+                    _urv = pricing.realized_vol(_vu)
+                    _uatm = _urv * 1.25 * 100
+                    _uc = chains.get(_vu)
+                    _uspot = _sb_spot_by_und.get(_vu, spot)
+                    if _uc and _uc.get("strikes"):
+                        _sl = _sorted_strikes(_uc["strikes"])
+                        if _sl:
+                            _ak = _find_atm(_sl, _uspot)
+                            _ad = _uc["strikes"].get(_ak, {})
+                            _civ = _ad.get("CE", {}).get("iv", 0)
+                            _piv = _ad.get("PE", {}).get("iv", 0)
+                            if _civ > 0 and _piv > 0:
+                                _uatm = (_civ + _piv) / 2.0
+                            elif _civ > 0:
+                                _uatm = _civ
+                            elif _piv > 0:
+                                _uatm = _piv
+                    _rv_by_und[_vu] = _urv
+                    _atm_by_und[_vu] = _uatm / 100.0
+                    _ivp_by_und[_vu] = iv_pct_by_und[_vu].compute(_uatm)
+                rv_val = _rv_by_und.get(primary_underlying, 0.0)
                 base_iv = rv_val * 1.25
-                # Use chain ATM IV for iv_pct when available, fallback to RV-derived
-                _atm_iv_for_pct = base_iv * 100
-                _pc = chains.get(primary_underlying, chain)
-                if _pc and _pc.get("strikes"):
-                    _sl = _sorted_strikes(_pc["strikes"])
-                    if _sl:
-                        _ak = _find_atm(_sl, spot)
-                        _ad = _pc["strikes"].get(_ak, {})
-                        _civ = _ad.get("CE", {}).get("iv", 0)
-                        _piv = _ad.get("PE", {}).get("iv", 0)
-                        if _civ > 0 and _piv > 0:
-                            _atm_iv_for_pct = (_civ + _piv) / 2.0
-                        elif _civ > 0:
-                            _atm_iv_for_pct = _civ
-                        elif _piv > 0:
-                            _atm_iv_for_pct = _piv
-                iv_pct_val = iv_pct.compute(_atm_iv_for_pct)
-                # atm_iv (fraction): REAL chain ATM IV (see block above), fallback RV proxy.
-                atm_iv = _atm_iv_for_pct / 100.0
-                # Set rv_val into bid_ask entries
+                iv_pct_val = _ivp_by_und.get(primary_underlying, 0.0)
+                # atm_iv (fraction): REAL chain ATM IV, fallback RV proxy.
+                atm_iv = _atm_by_und.get(primary_underlying, base_iv)
+                # Set per-index rv into bid_ask entries (rows carry their _und)
                 for v in bid_ask.values():
                     if isinstance(v, dict):
-                        v["rv"] = rv_val
+                        v["rv"] = _rv_by_und.get(v.get("_und"), rv_val)
                 # Phase 5c: Set bid_ask ref for mock_sleep -> matching.tick integration
                 bid_ask["_spot"] = spot
                 for _und in enabled_underlyings:
@@ -1115,6 +1186,10 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                                 break
                         mod_spot = spot_by_underlying.get(mod_und, spot)
                         mod_chain = chains.get(mod_und, chain)
+                        # Per-index vol state (live parity)
+                        mod_rv = _rv_by_und.get(mod_und, rv_val)
+                        mod_atm_iv = _atm_by_und.get(mod_und, atm_iv)
+                        mod_ivp = _ivp_by_und.get(mod_und, iv_pct_val)
                         sig = None
                         
                         _pref = {st.Module1IronCondor:"IC", st.Module2CreditSpreads:"CS", st.Module3CalendarSpreads:"CL", st.Module4BullPutSpread:"C4", st.Module5TailHedge:"TH", st.Module6ZeroDTE:"ZD"}.get(type(mod))
@@ -1123,12 +1198,12 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                             continue
                             
                         if isinstance(mod, st.Module1IronCondor):
-                            sig = mod.evaluate(mod_und, mod_spot, mod_chain, iv_pct_val, rv_val, atm_iv, available_cash=available_cash)
+                            sig = mod.evaluate(mod_und, mod_spot, mod_chain, mod_ivp, mod_rv, mod_atm_iv, available_cash=available_cash)
                         elif isinstance(mod, st.Module2CreditSpreads):
-                            mom_dir = momentum.direction()
+                            mom_dir = momentum_by_und.get(mod_und, momentum).direction()
                             if mom_dir is not None:
-                                sig = mod.evaluate(mod_und, mod_spot, mod_chain, iv_pct_val, rv_val,
-                                                   atm_iv, {"close": mod_spot, "direction": mom_dir},
+                                sig = mod.evaluate(mod_und, mod_spot, mod_chain, mod_ivp, mod_rv,
+                                                   mod_atm_iv, {"close": mod_spot, "direction": mom_dir},
                                                    available_cash=available_cash)
                         elif isinstance(mod, st.Module3CalendarSpreads):
                             if len(expiries) >= 2:
@@ -1175,14 +1250,14 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                                         mod_front_iv = _fg["iv"] / 100.0
                                         break
                             mod_expiries = mod_chain.get("expiry_dates", expiries)
-                            sig = mod.evaluate(mod_und, mod_spot, mod_chain, iv_pct_val,
+                            sig = mod.evaluate(mod_und, mod_spot, mod_chain, mod_ivp,
                                                mod_front_iv, mod_back_iv,
                                                mod_expiries, bc=mod_back_chain,
                                                available_cash=available_cash)
                         elif isinstance(mod, st.Module4BullPutSpread):
-                            sig = mod.evaluate(mod_und, mod_spot, mod_chain, iv_pct_val, available_cash=available_cash)
+                            sig = mod.evaluate(mod_und, mod_spot, mod_chain, mod_ivp, available_cash=available_cash)
                         elif isinstance(mod, st.Module6ZeroDTE):
-                            sig = mod.evaluate(mod_und, mod_spot, mod_chain, iv_pct_val, available_cash=available_cash)
+                            sig = mod.evaluate(mod_und, mod_spot, mod_chain, mod_ivp, available_cash=available_cash)
                         elif isinstance(mod, st.Module5TailHedge):
                             # Mirror LIVE portfolio-vega (core.py:1028-1055): sum each open option
                             # position's REAL vega from the chain for ITS OWN expiry, summed with the
@@ -1200,7 +1275,7 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                                     m = re.search(r"(\d+)(CE|PE)$", sym)
                                     if not m:
                                         continue
-                                    pix = next((idx for idx in cfg["INDICES"] if sym.startswith(idx)), "")
+                                    pix = st.underlying_of(sym, cfg, default="")
                                     if not pix:
                                         continue
                                     pexp = pos.get("expiry", "")
@@ -1258,10 +1333,10 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                             # bleed that made always-on convexity lose ~-14% over a mixed regime. Default
                             # 0.0 => always armed (back-compat; golden + live unchanged unless configured).
                             _arm = cfg.get("MODULE_5", {}).get("arm_rv_iv_min", 0.0)
-                            if _arm > 0 and not (rv_val and atm_iv and (rv_val / atm_iv) >= _arm):
+                            if _arm > 0 and not (mod_rv and mod_atm_iv and (mod_rv / mod_atm_iv) >= _arm):
                                 sig = None
                             else:
-                                sig = mod.evaluate(mod_und, mod_spot, m5_chain, net_vega, atm_iv, available_cash=available_cash)
+                                sig = mod.evaluate(mod_und, mod_spot, m5_chain, net_vega, mod_atm_iv, available_cash=available_cash)
 
                         if sig:
                             # DEFENSIVE stress overlay (Phase A): halt NEW short-vol entries (IC/CS/C4)
@@ -1272,12 +1347,12 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                             _sc = cfg.get("STRESS", {})
                             if _sc.get("enabled", False) and sig.strategy_id in ("IC", "CS", "C4"):
                                 _dd = (peak_equity - mrc.current_equity) / peak_equity if peak_equity else 0.0
-                                if (rv_val and atm_iv and rv_val >= atm_iv * _sc.get("rv_iv_factor", 1.05)) or _dd >= _sc.get("dd_trigger", 0.10):
-                                    print(f"  STRESS_HALT {sig.strategy_id} rv={rv_val:.3f} iv={atm_iv:.3f} dd={_dd:.3f}")
+                                if (mod_rv and mod_atm_iv and mod_rv >= mod_atm_iv * _sc.get("rv_iv_factor", 1.05)) or _dd >= _sc.get("dd_trigger", 0.10):
+                                    print(f"  STRESS_HALT {sig.strategy_id} rv={mod_rv:.3f} iv={mod_atm_iv:.3f} dd={_dd:.3f}")
                                     continue
                             if sig.strategy_id in _exited_strategies:
                                 continue
-                            print(f"  SIG {sig.strategy_id} IV={iv_pct_val:.0f} score={sig.opportunity_score} capital={sig.capital_required:.0f} legs={len(sig.legs)}")
+                            print(f"  SIG {sig.strategy_id} IV={mod_ivp:.0f} score={sig.opportunity_score} capital={sig.capital_required:.0f} legs={len(sig.legs)}")
                             if not sig.expiry:
                                 sig.expiry = mod_chain.get("_expiry", "")
                             ca.set_vol_throttle(rv_val, atm_iv)  # vol size throttle (config-gated; inert unless SIZE_THROTTLE.enabled)
@@ -1363,7 +1438,7 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                         mrc.update_equity(matching._last_bid_ask, float(matching.get_cash()))
                 # Check CS (M2) take-profit / stop-loss / momentum-reversal (skip when no CS positions)
                 if not mrc.is_trading_halted() and pt.has_positions("CS"):
-                    exited_cs = await _check_cs_exits(pt, osm, matching, ex, matching._last_bid_ask, cfg, current_date, underlying, twap, momentum, fast_mode_cooldowns)
+                    exited_cs = await _check_cs_exits(pt, osm, matching, ex, matching._last_bid_ask, cfg, current_date, underlying, twap, momentum, fast_mode_cooldowns, momentum_by_und=momentum_by_und)
                     if exited_cs:
                         for _sid in exited_cs:
                             ca.release(_sid.split("_")[0])
@@ -1452,8 +1527,15 @@ async def _run_backtest_async_inner(data_file: str, start: str = None, end: str 
                                    current_date=current_date, force_all=True)
                 # DO NOT break here, let the day finish its simulated ticks so MTM drawdowns are recorded
 
-            # After sub-bar loop completes: update final state
+            # After sub-bar loop completes: update final state (per index)
             _prev_bar_close = close_px
+            _prev_close_by_und[primary_underlying] = close_px
+            for _lbl in enabled_underlyings:
+                if _lbl == primary_underlying or _lbl not in aux_bar_by_ts:
+                    continue
+                _abar = _lookup_aux_bar(_lbl, ts)
+                if _abar:
+                    _prev_close_by_und[_lbl] = float(_abar.get("close", 0))
             # Use chain ATM IV for history
             _hist_atm_iv = base_iv * 100
             _hpc = chains.get(primary_underlying, chain)
@@ -1855,6 +1937,7 @@ async def run_backtest_async(data_file: str, start: str = None, end: str = None,
                               risk_free_rate: float = 0.065,
                               data_dir: str = "",
                               banknifty_data_file: str = None,
+                              spot_files: dict = None,
                               cfg_overrides: dict = None) -> dict:
     reset_globals()
     _orig_stdout = sys.stdout
@@ -1896,6 +1979,7 @@ async def run_backtest_async(data_file: str, start: str = None, end: str = None,
             fast_mode=fast_mode, accurate_mode=accurate_mode,
             base_vol=base_vol, risk_free_rate=risk_free_rate,
             data_dir=data_dir, banknifty_data_file=banknifty_data_file,
+            spot_files=spot_files,
             cfg_overrides=cfg_overrides
         )
         if sys.stdout is not _orig_stdout and hasattr(sys.stdout, "close"):
@@ -1942,6 +2026,7 @@ def run_backtest(data_file: str, start: str = None, end: str = None,
                  risk_free_rate: float = 0.065,
                  data_dir: str = "",
                  banknifty_data_file: str = None,
+                 spot_files: dict = None,
                  cfg_overrides: dict = None) -> dict:
     import strategy.execution as ex_module
     _real_aio_sleep = ex_module.aio.sleep
@@ -1954,6 +2039,7 @@ def run_backtest(data_file: str, start: str = None, end: str = None,
             base_vol=base_vol, risk_free_rate=risk_free_rate,
             fast_mode=fast_mode, accurate_mode=accurate_mode, data_dir=data_dir,
             banknifty_data_file=banknifty_data_file,
+            spot_files=spot_files,
             cfg_overrides=cfg_overrides))
     finally:
         ex_module.aio.sleep = _real_aio_sleep
@@ -2038,6 +2124,8 @@ if __name__ == "__main__":
                     help="Path to spot OHLCV CSV (Upstox format: timestamp,open,high,low,close,volume)")
     ap.add_argument("--data-banknifty", default=None,
                     help="Path to BANKNIFTY spot OHLCV CSV. Auto-detects banknifty_spot.csv in same dir as --data if omitted.")
+    ap.add_argument("--spot", action="append", default=None, metavar="LABEL=PATH",
+                    help="Spot OHLCV CSV for an additional index, e.g. --spot SENSEX=sensex_spot.csv (repeatable)")
     ap.add_argument("--start", default=None,
                     help="Start timestamp filter (YYYY-MM-DD or YYYY-MM-DD HH:MM:SS)")
     ap.add_argument("--end", default=None,
@@ -2069,6 +2157,7 @@ if __name__ == "__main__":
         accurate_mode=args.accurate,
         data_dir=args.data_dir,
         banknifty_data_file=args.data_banknifty,
+        spot_files={k: v for k, v in (s.split("=", 1) for s in args.spot)} if args.spot else None,
     )
 
     if args.override:

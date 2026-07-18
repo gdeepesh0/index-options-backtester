@@ -18,7 +18,7 @@ Usage in an Optuna objective:
     def objective(trial):
         ovr = {...}
         m = sess.run_trial(
-            data_file=NIFTY_CSV, banknifty_data_file=BNF_CSV, data_dir=DATA_DIR,
+            data_file=NIFTY_CSV, spot_files={"BANKNIFTY": BNF_CSV}, data_dir=DATA_DIR,
             start=START, end=END, fast_mode=True, cfg_overrides=ovr,
         )
         return m["total_pnl"]

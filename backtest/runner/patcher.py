@@ -914,8 +914,12 @@ async def _check_ic_exits(pt, osm, matching, ex, bid_ask, cfg, current_date, und
 
     return exited_strategies
 
-async def _check_cs_exits(pt, osm, matching, ex, bid_ask, cfg, current_date, underlying, twap, momentum, fast_mode_cooldowns=None):
-    """Check CS (M2 Credit Spreads) for TP/SL and momentum-reversal exit."""
+async def _check_cs_exits(pt, osm, matching, ex, bid_ask, cfg, current_date, underlying, twap, momentum, fast_mode_cooldowns=None, momentum_by_und=None):
+    """Check CS (M2 Credit Spreads) for TP/SL and momentum-reversal exit.
+
+    momentum_by_und: optional {label: tracker} — the reversal exit then reads the
+    tracker of the POSITION's own index (live parity) instead of the primary's.
+    """
     import strategy as st
     m2 = cfg.get("MODULE_2", {})
     tp_pct = m2.get("take_profit_pct", 0.5)
@@ -1002,17 +1006,23 @@ async def _check_cs_exits(pt, osm, matching, ex, bid_ask, cfg, current_date, und
             triggered = True
             risk_label = "debit" if _is_debit else "credit"
             reason = f"SL hit: PnL={total_pnl:.0f} <= -{_sl:.1f}x {risk_label}={_basis:.0f}"
-        # M2 momentum-reversal exit
-        if not triggered and momentum is not None:
-            mom_dir = momentum.direction()
-            if mom_dir is not None:
-                for pos in group_positions:
-                    sym = pos.get("symbol", "")
-                    is_call = "CE" in sym
-                    if (is_call and mom_dir == "bullish") or (not is_call and mom_dir == "bearish"):
-                        triggered = True
-                        reason = f"momentum reversal: {mom_dir}"
-                        break
+        # M2 momentum-reversal exit (per-index tracker when available)
+        if not triggered and (momentum is not None or momentum_by_und):
+            for pos in group_positions:
+                sym = pos.get("symbol", "")
+                _mom = momentum
+                if momentum_by_und:
+                    _mom = momentum_by_und.get(st.underlying_of(sym, cfg), momentum)
+                if _mom is None:
+                    continue
+                mom_dir = _mom.direction()
+                if mom_dir is None:
+                    continue
+                is_call = "CE" in sym
+                if (is_call and mom_dir == "bullish") or (not is_call and mom_dir == "bearish"):
+                    triggered = True
+                    reason = f"momentum reversal: {mom_dir}"
+                    break
         # M2 DTE-based time exit (mirrors IC logic)
         if not triggered:
             time_exit_dte = m2.get("time_exit_dte", 3)

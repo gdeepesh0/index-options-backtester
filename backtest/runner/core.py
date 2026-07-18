@@ -90,6 +90,12 @@ def _get_symbol_lot_and_und(symbol: str) -> tuple[int, str]:
             import re
             m = re.match(r'^([A-Z]+)', symbol)
             und_name = m.group(1) if m else "NIFTY"
+    # Config lot wins (the engine syncs known names' config lots from the
+    # historical table, so this is identical for them — and correct for
+    # arbitrary labels, whose table fallback would wrongly be NIFTY's).
+    _cfg_lot = st.CFG.get("INDICES", {}).get(und_name, {}).get("lot")
+    if _cfg_lot:
+        return int(_cfg_lot), und_name
     dt = get_virtual_dt()
     date_val = dt.date() if dt else dtdate(2026, 6, 8)
     from .pricing import PricingEngine

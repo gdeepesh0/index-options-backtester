@@ -35,7 +35,7 @@ def main():
     print("[2/2] running the full backtest (isolated subprocess) ...")
     result = run_backtest_isolated(
         data_file=os.path.join(FIXTURES, "nifty_spot.csv"),
-        banknifty_data_file=os.path.join(FIXTURES, "bnf_spot.csv"),
+        spot_files={"BANKNIFTY": os.path.join(FIXTURES, "bnf_spot.csv")},
         data_dir=FIXTURES,
         start="2026-06-01",
         end="2026-08-28",

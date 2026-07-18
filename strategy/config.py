@@ -11,7 +11,8 @@ from enum import Enum,auto
 
 def get_lot(cfg, symbol):
     if not symbol: return 65
-    ix=next((idx for idx in cfg.get('INDICES',{}) if symbol.startswith(idx)), symbol)
+    # longest-prefix-wins so NIFTYNXT50 symbols never read NIFTY's lot
+    ix=next((idx for idx in sorted(cfg.get('INDICES',{}), key=len, reverse=True) if symbol.startswith(idx)), symbol)
     return cfg.get('INDICES',{}).get(ix,{}).get('lot',65 if 'NIFTY' in symbol else 30)
 
 CFG={

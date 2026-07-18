@@ -219,7 +219,7 @@ def backtest_result(synthetic_data):
     from backtest.runner import run_backtest
     result = run_backtest(
         data_file=synthetic_data['nifty_spot'],
-        banknifty_data_file=synthetic_data['bnf_spot'],
+        spot_files={"BANKNIFTY": synthetic_data['bnf_spot']},
         data_dir=synthetic_data['fixtures_dir'],
         start="2026-06-01",
         end="2026-08-28",

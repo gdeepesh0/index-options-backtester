@@ -62,7 +62,7 @@ def run_once():
     install_patches()
     from backtest.runner import run_backtest
     result = run_backtest(
-        data_file=NIFTY_SPOT, banknifty_data_file=BNF_SPOT, data_dir=FIXTURES_DIR,
+        data_file=NIFTY_SPOT, spot_files={"BANKNIFTY": BNF_SPOT}, data_dir=FIXTURES_DIR,
         start=START, end=END, fast_mode=True, cfg_overrides=CFG_OVERRIDES,
     )
     return _normalize(result)

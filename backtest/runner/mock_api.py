@@ -216,7 +216,11 @@ class MockGrowwAPI:
         if segment in ("CASH", self.SEGMENT_CASH):
             current_spot = self._ensure_matching()._current_sb_spots.get(trading_symbol)
             if self._csv_bars and self._current_bar_idx >= 0:
-                if trading_symbol == "BANKNIFTY" and getattr(self, "_lookup_bnf_bar", None):
+                _aux_lookup = getattr(self, "_lookup_aux_bar", None)
+                if _aux_lookup and trading_symbol in getattr(self, "_aux_bars_by_und", {}):
+                    bar = _aux_lookup(trading_symbol, get_virtual_dt())
+                    if not bar: bar = {"open":0, "high":0, "low":0, "close":0, "volume":0}
+                elif trading_symbol == "BANKNIFTY" and getattr(self, "_lookup_bnf_bar", None):
                     bar = self._lookup_bnf_bar(get_virtual_dt())
                     if not bar: bar = {"open":0, "high":0, "low":0, "close":0, "volume":0}
                 else:
@@ -332,7 +336,11 @@ class MockGrowwAPI:
             et = v_dt
 
         candles = []
-        source_bars = getattr(self, "_bnf_bars", []) if groww_symbol == "BANKNIFTY" else self._csv_bars
+        _aux_all = getattr(self, "_aux_bars_by_und", {})
+        if groww_symbol in _aux_all:
+            source_bars = _aux_all[groww_symbol]
+        else:
+            source_bars = getattr(self, "_bnf_bars", []) if groww_symbol == "BANKNIFTY" else self._csv_bars
         for bar in source_bars:
             bt = bar.get("_ts") or _parse_csv_timestamp(bar.get("timestamp", ""))
             if st and bt < st:
@@ -355,15 +363,24 @@ class MockGrowwAPI:
         curr_date = str(curr_dt).split(" ")[0] if curr_dt else ""
         for sym in exchange_trading_symbols:
             clean = sym.replace("NSE_", "") if "NSE_" in sym else sym
-            if clean in ("NIFTY", "BANKNIFTY") and self._csv_bars and self._current_bar_idx >= 0:
-                bars_list = getattr(self, "_bnf_bars", []) if clean == "BANKNIFTY" else self._csv_bars
+            _aux_all = getattr(self, "_aux_bars_by_und", {})
+            _is_aux = clean in _aux_all
+            if (clean in ("NIFTY", "BANKNIFTY") or _is_aux) and self._csv_bars and self._current_bar_idx >= 0:
+                if _is_aux:
+                    bars_list = _aux_all[clean]
+                elif clean == "BANKNIFTY":
+                    bars_list = getattr(self, "_bnf_bars", [])
+                else:
+                    bars_list = self._csv_bars
                 if not bars_list:
                     continue
-                if clean == "BANKNIFTY":
+                if _is_aux or clean == "BANKNIFTY":
                     import bisect
-                    if not hasattr(self, "_bnf_ts_keys"):
-                        self._bnf_ts_keys = [b["_ts"] for b in bars_list]
-                    idx = bisect.bisect_right(self._bnf_ts_keys, curr_dt) - 1
+                    if not hasattr(self, "_aux_ts_keys"):
+                        self._aux_ts_keys = {}
+                    if clean not in self._aux_ts_keys:
+                        self._aux_ts_keys[clean] = [b["_ts"] for b in bars_list]
+                    idx = bisect.bisect_right(self._aux_ts_keys[clean], curr_dt) - 1
                     idx = max(0, min(idx, len(bars_list) - 1))
                 else:
                     idx = min(self._current_bar_idx, len(self._csv_bars) - 1)
@@ -455,10 +472,14 @@ class MockGrowwAPI:
             ts = bar.get("_ts") or _parse_csv_timestamp(bar.get("timestamp", ""))
             
             if _option_loader and _option_loader.is_active:
-                for und in ("NIFTY", "BANKNIFTY"):
+                import strategy as _st
+                _aux_all = getattr(self, "_aux_bars_by_und", {})
+                _und_list = list(_st.CFG.get("INDICES", {}) or ("NIFTY", "BANKNIFTY"))
+                for und in _und_list:
                     und_spot = spot
-                    if und == "BANKNIFTY" and hasattr(self, "_bnf_bars") and self._current_bar_idx >= 0:
-                        b_bar = self._bnf_bars[min(self._current_bar_idx, len(self._bnf_bars) - 1)]
+                    _abars = _aux_all.get(und) or (getattr(self, "_bnf_bars", None) if und == "BANKNIFTY" else None)
+                    if _abars and self._current_bar_idx >= 0:
+                        b_bar = _abars[min(self._current_bar_idx, len(_abars) - 1)]
                         und_spot = float(b_bar.get("close", spot))
                     chain = _option_loader.get_chain(und_spot, ts, underlying=und)
                     if chain:
@@ -466,12 +487,14 @@ class MockGrowwAPI:
                             for ot in ("CE", "PE"):
                                 if ot in sdata:
                                     sym = sdata[ot].get("trading_symbol", f"{und}{sk}{ot}")
+                                    _ic = _st.CFG.get("INDICES", {}).get(und, {})
                                     records.append({
                                         "trading_symbol": sym,
                                         "exchange_token": zlib.crc32(sym.encode()) % 10**9,
-                                        "lot_size": PricingEngine.lot_size_for(ts.date(), und),
+                                        "lot_size": _ic.get("lot") or PricingEngine.lot_size_for(ts.date(), und),
                                         "underlying_symbol": und,
-                                        "freeze_quantity": FREEZE_DEFAULTS.get(und, 600),
+                                        "freeze_quantity": _st.CFG.get("FREEZE_LIMITS", {}).get(
+                                            und, _ic.get("freeze_quantity") or FREEZE_DEFAULTS.get(und, 600)),
                                     })
             else:
                 chain = self._pricing.generate_chain(spot, ts)

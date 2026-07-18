@@ -28,9 +28,8 @@ def underlying_of(symbol, cfg=None, default="NIFTY"):
     return default
 
 
-def get_lot(cfg, symbol):
-    if not symbol: return 65
-    ix=underlying_of(symbol, cfg, default=symbol)
+# (get_lot lives in strategy/config.py — a truncated dead copy that used to sit
+# here was removed; the wildcard import below is what actually provides it.)
 
 from .config import *
 from .types import *

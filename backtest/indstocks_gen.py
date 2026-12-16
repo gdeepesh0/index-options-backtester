@@ -155,7 +155,9 @@ def write_option_data(client: IndstocksClient, contracts: list[dict], start: dat
     by_expiry: dict[date, list[dict]] = defaultdict(list)
     for contract in contracts:
         expiry = date.fromisoformat(contract["expiry"])
-        if start <= expiry <= end:
+        # Include expiries after the backtest end: those contracts can be traded
+        # during the requested window and are still returned by expired search.
+        if expiry >= start:
             by_expiry[expiry].append(contract)
 
     total_rows = 0

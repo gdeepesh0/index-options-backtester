@@ -196,7 +196,15 @@ def preprocess(data_dir, spot_csv=None, labels=("NIFTY", "BANKNIFTY")):
     print(f"Processing {len(sym_files)} symbols")
 
     tmp_dir = os.path.join(data_dir, ".tmp_syms")
+    # Rebuild older cached symbol files once: earlier versions could contain
+    # mixed integer/float price schemas that cannot be combined safely.
+    schema_marker = os.path.join(tmp_dir, ".schema_v2")
+    if os.path.isdir(tmp_dir) and not os.path.exists(schema_marker):
+        import shutil
+        shutil.rmtree(tmp_dir)
     os.makedirs(tmp_dir, exist_ok=True)
+    with open(schema_marker, "w", encoding="utf-8") as marker:
+        marker.write("stable-float-price-schema-v2\n")
     expiry_cache = {}
 
     for idx, (sym, file_list) in enumerate(sorted(sym_files.items())):
@@ -250,13 +258,38 @@ def preprocess(data_dir, spot_csv=None, labels=("NIFTY", "BANKNIFTY")):
         sym_df = sym_df.dropna(subset=["close"]).reset_index()
         sym_df["timestamp"] = sym_df["timestamp"].astype(str)
 
+        # Enforce one stable schema for every symbol parquet. INDstocks may
+        # return whole-number option prices for some contracts and fractional
+        # prices for others; mixing int64/float64 breaks the final Parquet merge.
+        numeric_defaults = {
+            "close": 0.0, "bid": 0.0, "ask": 0.0, "ltp": 0.0,
+            "volume": 0, "oi": 0.0, "iv": BASE_VOL,
+            "delta": np.nan, "gamma": np.nan, "theta": np.nan,
+            "vega": np.nan, "dte": 0.0, "spot": 0.0,
+        }
+        for col, default in numeric_defaults.items():
+            if col not in sym_df.columns:
+                sym_df[col] = default
+            sym_df[col] = pd.to_numeric(sym_df[col], errors="coerce")
+        for col in ("close", "bid", "ask", "ltp", "oi", "iv",
+                    "delta", "gamma", "theta", "vega", "dte", "spot"):
+            sym_df[col] = sym_df[col].astype("float64")
+        sym_df["volume"] = sym_df["volume"].fillna(0).astype("int64")
+        sym_df["strike"] = pd.to_numeric(sym_df["strike"], errors="coerce").fillna(0).astype("int64")
+        for col in ("timestamp", "trading_symbol", "option_type", "expiry"):
+            if col in sym_df.columns:
+                sym_df[col] = sym_df[col].astype(str)
+
         if not sym_df.empty:
             sym_df.to_parquet(out_path, index=False, compression="zstd")
         del sym_df, sym_frames
         gc.collect()
 
         if (idx + 1) % 100 == 0:
-            mem = os.popen("free -m | awk 'NR==2{print $3}'").read().strip()
+            # macOS does not ship the Linux `free` command. Use ps RSS
+            # (reported in KB on macOS/Linux) for a portable progress estimate.
+            rss_kb = os.popen(f"ps -o rss= -p {os.getpid()}").read().strip()
+            mem = f"{int(rss_kb) // 1024}" if rss_kb.isdigit() else "n/a"
             print(f"  {idx+1}/{len(sym_files)} ({(idx+1)*100//len(sym_files)}%) mem={mem}MB")
 
     # Combine symbol parquets into merged.parquet

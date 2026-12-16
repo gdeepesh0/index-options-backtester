@@ -226,8 +226,8 @@ def main():
     parser.add_argument("--end", required=True, help="Backtest end date YYYY-MM-DD")
     parser.add_argument("--data-dir", default="historical_data/indstocks_nifty")
     parser.add_argument("--underlying", default="NIFTY")
-    parser.add_argument("--spot-scrip-code", default=os.getenv("INDSTOCKS_NIFTY_SPOT_CODE"),
-                        help="Index instrument code from instrument master, e.g. NIDX_13")
+    parser.add_argument("--spot-scrip-code", default=os.getenv("INDSTOCKS_NIFTY_SPOT_CODE", "NIDX_40000001"),
+                        help="Index code from instrument master; NIFTY 50 is NIDX_40000001")
     parser.add_argument("--interval", default="1minute", choices=["1minute", "5minute"])
     parser.add_argument("--expiry-lookahead-days", type=int, default=45,
                         help="Include contracts expiring after --end (default: 45 days).")

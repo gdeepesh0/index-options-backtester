@@ -30,7 +30,7 @@ Example for a short validation window:
 python -m backtest.indstocks_gen \\
   --start 2026-11-02 \\
   --end 2026-11-05 \\
-  --spot-scrip-code NIDX_13 \\
+  --spot-scrip-code NIDX_40000001 \\
   --data-dir historical_data/indstocks_nifty
 \`\`\`
 

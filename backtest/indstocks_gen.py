@@ -185,7 +185,7 @@ def write_option_data(client: IndstocksClient, contracts: list[dict], start: dat
                     option_type = contract.get("option_type")
                     if strike is None or option_type not in ("CE", "PE"):
                         continue
-                    filename = f"NIFTY_{strike:g}{option_type}_{expiry.isoformat()}.csv"
+                    filename = f"NIFTY_{float(strike):g}{option_type}_{expiry.isoformat()}.csv"
                     path = data_dir / filename
                     new_file = not path.exists()
                     with path.open("a", newline="") as handle:
@@ -259,7 +259,7 @@ def main():
     # Trades during the backtest window may use contracts expiring after --end.
     # The expired-contract catalogue only lists contracts whose expiry has passed.
     search_end = min(end + timedelta(days=max(args.expiry_lookahead_days, 0)),
-                     date.today() - timedelta(days=1))
+                     datetime.now(IST).date() - timedelta(days=1))
     if search_end < start:
         raise IndstocksError("The requested date range is not yet covered by expired contracts.")
     contracts = client.expired_contracts(

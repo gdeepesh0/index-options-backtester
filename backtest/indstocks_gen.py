@@ -227,6 +227,8 @@ def main():
     parser.add_argument("--spot-scrip-code", default=os.getenv("INDSTOCKS_NIFTY_SPOT_CODE"),
                         help="Index instrument code from instrument master, e.g. NIDX_13")
     parser.add_argument("--interval", default="1minute", choices=["1minute", "5minute"])
+    parser.add_argument("--expiry-lookahead-days", type=int, default=45,
+                        help="Include contracts expiring after --end (default: 45 days).")
     parser.add_argument("--strike-from", type=float)
     parser.add_argument("--strike-to", type=float)
     parser.add_argument("--skip-preprocess", action="store_true")
@@ -252,8 +254,14 @@ def main():
 
     client = IndstocksClient(token)
     print(f"Searching expired {args.underlying} index-option contracts: {start} to {end}")
+    # Trades during the backtest window may use contracts expiring after --end.
+    # The expired-contract catalogue only lists contracts whose expiry has passed.
+    search_end = min(end + timedelta(days=max(args.expiry_lookahead_days, 0)),
+                     date.today() - timedelta(days=1))
+    if search_end < start:
+        raise IndstocksError("The requested date range is not yet covered by expired contracts.")
     contracts = client.expired_contracts(
-        start, end, args.underlying, args.strike_from, args.strike_to
+        start, search_end, args.underlying, args.strike_from, args.strike_to
     )
     if not contracts:
         raise IndstocksError("No expired contracts found for this date range.")

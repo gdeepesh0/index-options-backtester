@@ -204,13 +204,13 @@ def preprocess(data_dir, spot_csv=None, labels=("NIFTY", "BANKNIFTY")):
     tmp_dir = os.path.join(data_dir, ".tmp_syms")
     # Rebuild older cached symbol files once: earlier versions could contain
     # mixed integer/float price schemas that cannot be combined safely.
-    schema_marker = os.path.join(tmp_dir, ".schema_v2")
+    schema_marker = os.path.join(tmp_dir, ".schema_v3")
     if os.path.isdir(tmp_dir) and not os.path.exists(schema_marker):
         import shutil
         shutil.rmtree(tmp_dir)
     os.makedirs(tmp_dir, exist_ok=True)
     with open(schema_marker, "w", encoding="utf-8") as marker:
-        marker.write("stable-float-price-schema-v2\n")
+        marker.write("stable-float-price-schema-v3\n")
     expiry_cache = {}
 
     for idx, (sym, file_list) in enumerate(sorted(sym_files.items())):

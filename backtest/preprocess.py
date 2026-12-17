@@ -60,7 +60,7 @@ def compute_bid_ask(close, iv, moneyness, dte, ts_hour, is_expiry_day):
     vf = 1.0 + np.abs(iv - BASE_VOL) * 3.0
     of = 1.0 + np.abs(moneyness) * 1.5
     df_ = 1.0 + np.maximum(0.0, 0.3 / np.maximum(dte * 365, 1.0))
-    sf = np.ones_like(close)
+    sf = np.ones(close.shape, dtype=np.float64)
     sf[(ts_hour >= 9.25) & (ts_hour <= 9.75)] *= 1.8
     sf[(ts_hour >= 14.75) & (ts_hour <= 15.5)] *= 1.5
     sf[iv > 0.25] *= 1.4
@@ -140,7 +140,13 @@ def process_csv(fpath, spot_dict, edt, df=None, spot_ts=None):
     dte_arr = np.clip(dte_arr, 0.002, None)
 
     # Moneyness
-    moneyness = np.where(spots > 0, (np.array(df["strike"].iloc[0]) - spots) / spots, 0)
+    moneyness = np.zeros(spots.shape, dtype=np.float64)
+    np.divide(
+        np.array(df["strike"].iloc[0], dtype=np.float64) - spots,
+        spots,
+        out=moneyness,
+        where=spots > 0,
+    )
 
     # Bid/ask (vectorized)
     ts_hour = df["timestamp"].dt.hour + df["timestamp"].dt.minute / 60.0
